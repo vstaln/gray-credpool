@@ -19,6 +19,10 @@ struct Fixture {
 
 /// Three `file:` refs → test-key-1..3; mock 429s the first two.
 fn fixture() -> Fixture {
+    fixture_with_retry(60.0)
+}
+
+fn fixture_with_retry(retry_after: f64) -> Fixture {
     let dir = tempfile::tempdir().expect("tempdir");
     let pool_path = dir.path().join("credpool.json");
     let mock_path = dir.path().join("mock.json");
@@ -29,18 +33,20 @@ fn fixture() -> Fixture {
     }
     std::fs::write(
         &mock_path,
-        r#"{
+        format!(
+            r#"{{
           "status": 200,
-          "headers": {"content-type": "application/json"},
-          "body": {"ok": true, "id": "resp_mock"},
-          "models": [{"id": "mock-1", "name": "Mock One"}],
-          "keys": {
-            "test-key-1": {"status": 429, "retry_after": 0.1,
-                           "body": {"error": {"message": "slow down"}}},
-            "test-key-2": {"status": 429,
-                           "body": {"error": {"message": "slow down"}}}
-          }
-        }"#,
+          "headers": {{"content-type": "application/json"}},
+          "body": {{"ok": true, "id": "resp_mock"}},
+          "models": [{{"id": "mock-1", "name": "Mock One"}}],
+          "keys": {{
+            "test-key-1": {{"status": 429, "retry_after": {retry_after},
+                           "body": {{"error": {{"message": "slow down"}}}}}},
+            "test-key-2": {{"status": 429,
+                           "body": {{"error": {{"message": "slow down"}}}}}}
+          }}
+        }}"#
+        ),
     )
     .unwrap();
 
@@ -209,7 +215,7 @@ fn relay_rotates_inside_one_post() {
 
 #[test]
 fn cooldown_expiry_restores_key() {
-    let fx = fixture();
+    let fx = fixture_with_retry(0.1);
     // mock gives key1 a 0.1s Retry-After — after the first walk it expires.
     ops::request(
         &fx.pool_path,
